@@ -111,3 +111,18 @@ jobs:
             echo "- version reported: \`$version\`"
             echo "- record read back: \`$(grep -F "$text" <<<"$list")\`"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Trace commit -> digest -> running Pod (criterion 5)
+        run: |
+          set -euo pipefail
+          ids="$(kubectl -n "$NS" get pods -l app=api -o jsonpath='{range .items[*]}{.status.containerStatuses[0].imageID}{"\n"}{end}')"
+          echo "$ids"
+          while read -r id; do
+            [[ "$id" == *"@${DIGEST}" ]] || { echo "::error::Pod runs $id, built $DIGEST"; exit 1; }
+          done <<<"$ids"
+          {
+            echo "### Trace"
+            echo "| commit | build digest | Pod imageID |"
+            echo "|---|---|---|"
+            while read -r id; do echo "| \`${GITHUB_SHA}\` | \`${DIGEST}\` | \`${id}\` |"; done <<<"$ids"
+          } >> "$GITHUB_STEP_SUMMARY"
