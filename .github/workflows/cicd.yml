@@ -1,0 +1,24 @@
+# Lab 6: test -> build -> deploy. A job only runs if the job it `needs` succeeded,
+# so a failing unit test skips build and deploy (criterion 1).
+name: ci-cd
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  NS: team-01
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13" # same as app/Dockerfile
+      - run: pip install -r app/requirements-dev.txt
+      - run: python -m pytest app
