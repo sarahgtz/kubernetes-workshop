@@ -57,3 +57,35 @@ jobs:
             echo "- tag: \`${{ steps.name.outputs.image }}:${GITHUB_SHA}\`"
             echo "- digest: \`${{ steps.push.outputs.digest }}\`"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read # pull the private image into kind
+    env:
+      IMAGE: ${{ needs.build.outputs.image }}
+      DIGEST: ${{ needs.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: helm/kind-action@v1 # throwaway cluster, lives only for this job
+
+      - name: Namespace, pull secret, database
+        run: |
+          kubectl create namespace "$NS"
+          kubectl -n "$NS" create secret docker-registry ghcr \
+            --docker-server=ghcr.io \
+            --docker-username="${{ github.actor }}" \
+            --docker-password="${{ secrets.GITHUB_TOKEN }}"
+          # Every Pod of the default ServiceAccount gets the pull secret, so the manifest stays as it is.
+          kubectl -n "$NS" patch serviceaccount default -p '{"imagePullSecrets":[{"name":"ghcr"}]}'
+          ./scripts/deploy-db.sh "$NS"
+
+      - name: Deploy the API by digest (criterion 3)
+        run: |
+          kubectl -n "$NS" apply -f k8s/lab4/configmap.yaml
+          sed "s#image: .*/campus-feedback:.*#image: ${IMAGE}@${DIGEST}#" k8s/lab4/api.yaml \
+            | kubectl -n "$NS" apply -f -
+          # Fails the job if the rollout does not finish in time.
+          kubectl -n "$NS" rollout status deployment/api --timeout=180s
