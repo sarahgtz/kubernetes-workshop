@@ -89,3 +89,25 @@ jobs:
             | kubectl -n "$NS" apply -f -
           # Fails the job if the rollout does not finish in time.
           kubectl -n "$NS" rollout status deployment/api --timeout=180s
+
+      - name: Smoke test through the Service (criterion 4)
+        run: |
+          set -euo pipefail
+          version="$(kubectl -n "$NS" exec deploy/api -- python cli.py info | jq -r .version)"
+          echo "version reported: $version"
+          [ "$version" = "$GITHUB_SHA" ] || { echo "::error::API reports '$version', expected $GITHUB_SHA"; exit 1; }
+
+          text="smoke test ${GITHUB_SHA::7} run ${GITHUB_RUN_ID}"
+          added="$(kubectl -n "$NS" exec deploy/api -- python cli.py add "$text")"
+          echo "$added"
+          [[ "$added" == 201* ]] || { echo "::error::add failed: $added"; exit 1; }
+
+          list="$(kubectl -n "$NS" exec deploy/api -- python cli.py list)"
+          echo "$list"
+          grep -qF "$text" <<<"$list" || { echo "::error::record not read back"; exit 1; }
+
+          {
+            echo "### Smoke test"
+            echo "- version reported: \`$version\`"
+            echo "- record read back: \`$(grep -F "$text" <<<"$list")\`"
+          } >> "$GITHUB_STEP_SUMMARY"
